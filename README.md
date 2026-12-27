@@ -140,6 +140,8 @@ Options:
 Build the Linux binary as usual, then use the included Python helper to receive live signing progress as callback events. Progress is emitted by zsign itself, not estimated from elapsed time.
 
 ~~~python
+import sys
+sys.path.insert(0, "python")
 from zsign_progress import run_zsign
 
 def on_progress(event):
