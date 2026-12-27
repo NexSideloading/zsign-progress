@@ -3,6 +3,7 @@
 #include "macho.h"
 #include "sys/stat.h"
 #include "sys/types.h"
+#include "progress.h"
 
 ZBundle::ZBundle()
 {
@@ -16,6 +17,8 @@ ZBundle::ZBundle()
 	m_bRemoveWatchApp = false;
 	m_bRemoveUISupportedDevices = false;
 	m_bInjectExtensions = false;
+	m_uSignProgressCurrent = 0;
+	m_uSignProgressTotal = 0;
 }
 
 bool ZBundle::FindAppFolder(const string& strFolder, string& strAppFolder)
@@ -175,7 +178,9 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 
 	setFiles.erase("_CodeSignature/CodeResources");
 	setFiles.erase(strBundleExe);
-	
+
+	size_t processedFiles = 0;
+	ZProgress::StageStart("resources", setFiles.size(), strFolder);
 	jvCodeRes.clear();
 	jvCodeRes["files"] = jvalue(jvalue::E_OBJECT);
 	jvCodeRes["files2"] = jvalue(jvalue::E_OBJECT);
@@ -185,6 +190,9 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 			string strProvFile = strFolder + "/embedded.mobileprovision";
 			remove(strProvFile.c_str());
 			ZLog::Print(">>> Removed embedded.mobileprovision\n");
+			++processedFiles;
+			ZProgress::Update("resources", processedFiles, setFiles.size(),
+							  strKey, "Processed resource");
 			continue;
 		}
 
@@ -193,6 +201,7 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 		string strSHA256Base64;
 		if (!ZSHA::SHABase64File(strFile.c_str(), strSHA1Base64, strSHA256Base64)) {
 			ZLog::ErrorV(">>> Can't get file SHASum! %s\n", strFile.c_str());
+			ZProgress::StageComplete("resources", processedFiles, setFiles.size(), false, strFolder);
 			return false;
 		}
 
@@ -228,8 +237,13 @@ bool ZBundle::GenerateCodeResources(const string& strFolder, jvalue& jvCodeRes)
 				jvCodeRes["files2"][strKey]["optional"] = true;
 			}
 		}
+
+		++processedFiles;
+		ZProgress::Update("resources", processedFiles, setFiles.size(),
+						  strKey, "Hashed resource");
 	}
 
+	ZProgress::StageComplete("resources", processedFiles, setFiles.size(), true, strFolder);
 	jvCodeRes["rules"]["^.*"] = true;
 	jvCodeRes["rules"]["^.*\\.lproj/"]["optional"] = true;
 	jvCodeRes["rules"]["^.*\\.lproj/"]["weight"] = 1000.0;
@@ -309,6 +323,18 @@ static bool IsAppExtensionPath(const string& strPath)
 	return (0 == strPath.rfind("PlugIns/", 0) || 0 == strPath.rfind("Extensions/", 0));
 }
 
+static size_t CountSignUnits(jvalue& jvNode)
+{
+	size_t total = 1;
+	if (jvNode.has("files")) total += jvNode["files"].size();
+	if (jvNode.has("folders")) {
+		for (size_t i = 0; i < jvNode["folders"].size(); ++i) {
+			total += CountSignUnits(jvNode["folders"][i]);
+		}
+	}
+	return total;
+}
+
 bool ZBundle::SignNode(jvalue& jvNode)
 {
 	if (jvNode.has("files")) {
@@ -323,6 +349,9 @@ bool ZBundle::SignNode(jvalue& jvNode)
 			} else {
 				ZLog::WarnV(">>> Warning: Skipping non-Mach-O file: \t%s\n", strFile.c_str());
 			}
+			++m_uSignProgressCurrent;
+			ZProgress::Update("sign", m_uSignProgressCurrent, m_uSignProgressTotal,
+							  strFile, "Processed Mach-O");
 		}
 	}
 	
@@ -473,6 +502,9 @@ bool ZBundle::SignNode(jvalue& jvNode)
 		return false;
 	}
 
+	++m_uSignProgressCurrent;
+	ZProgress::Update("sign", m_uSignProgressCurrent, m_uSignProgressTotal,
+					  strExePath, "Signed bundle executable");
 	return true;
 }
 
@@ -882,7 +914,14 @@ bool ZBundle::SignFolder(ZSignAsset* pSignAsset,
 	ZLog::PrintV(">>> SubjectCN: \t%s\n", m_pSignAsset->m_strSubjectCN.c_str());
 	ZLog::PrintV(">>> ReadCache: \t%s\n", m_bForceSign ? "NO" : "YES");
 
-	if (SignNode(jvRoot)) {
+	m_uSignProgressCurrent = 0;
+	m_uSignProgressTotal = CountSignUnits(jvRoot);
+	ZProgress::StageStart("sign", m_uSignProgressTotal, m_strAppFolder);
+	bool bSignSuccess = SignNode(jvRoot);
+	ZProgress::StageComplete("sign", m_uSignProgressCurrent, m_uSignProgressTotal,
+							 bSignSuccess, m_strAppFolder);
+
+	if (bSignSuccess) {
 		if (bEnableCache) {
 			ZFile::CreateFolder("./.zsign_cache");
 			jvRoot.style_write_to_file("./.zsign_cache/%s.json", strCacheName.c_str());

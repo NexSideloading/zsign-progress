@@ -1,4 +1,5 @@
 #include "archive.h"
+#include "progress.h"
 
 #if defined(ZSIGN_SYSTEM_MINIZIP_NG)
 #include <zip.h>
@@ -86,19 +87,30 @@ bool Zip::_CreateFolderToZip(void* hZip, const string& strFolder, const string& 
 
 bool Zip::Archive(const string& strFolder, const string& strZipFile, int nZipLevel)
 {
-	 if (nZipLevel < 0 || nZipLevel > 9) {
+	if (nZipLevel < 0 || nZipLevel > 9) {
 		ZLog::ErrorV(">>> Zip: Invalid compression level: %d\n", nZipLevel);
-        return false;
-    }
-    
-    zipFile zf = zipOpen64(strZipFile.c_str(), 0);
-    if (!zf) {
+		return false;
+	}
+
+	zipFile zf = zipOpen64(strZipFile.c_str(), 0);
+	if (!zf) {
 		ZLog::ErrorV(">>> Zip: Failed to create zip file: %s\n", strZipFile.c_str());
-        return false;
-    }
+		return false;
+	}
+
+	vector<pair<bool, string> > entries;
+	ZFile::EnumFolder(strFolder.c_str(), true, NULL, [&](bool bFolder, const string& strPath) {
+		entries.push_back(make_pair(bFolder, strPath));
+		return false;
+	});
+
+	ZProgress::StageStart("archive", entries.size(), strZipFile);
 
 	bool bRet = true;
-	ZFile::EnumFolder(strFolder.c_str(), true, NULL, [&](bool bFolder, const string& strPath) {
+	size_t processed = 0;
+	for (size_t i = 0; i < entries.size(); ++i) {
+		bool bFolder = entries[i].first;
+		const string& strPath = entries[i].second;
 		string strRelativePath = strPath.substr(strFolder.size() + 1);
 		ZUtil::StringReplace(strRelativePath, "\\", "/");
 
@@ -111,18 +123,22 @@ bool Zip::Archive(const string& strFolder, const string& strZipFile, int nZipLev
 			strRelativePath += "/";
 			if (!_CreateFolderToZip(zf, strPath, strRelativePath, nZipLevel)) {
 				bRet = false;
-				return true;
+				break;
 			}
 		} else {
 			if (!_WriteFileToZip(zf, strPath, strRelativePath, nZipLevel)) {
 				bRet = false;
-				return true;
+				break;
 			}
 		}
-		return false;
-	});
 
-    zipClose(zf, NULL);
+		++processed;
+		ZProgress::Update("archive", processed, entries.size(),
+						  strRelativePath, bFolder ? "Added directory" : "Archived file");
+	}
+
+	zipClose(zf, NULL);
+	ZProgress::StageComplete("archive", processed, entries.size(), bRet, strZipFile);
 	return bRet;
 }
 
@@ -139,7 +155,10 @@ bool Zip::_EnumZipItems(const char* zip_file, enum_zip_items_callback callback)
 		return false;
 	}
 
+	ZProgress::StageStart("extract", (size_t)gi.number_entry, zip_file);
+
 	bool bRet = true;
+	uint64_t processed = 0;
 	unz_file_info64 fi = { 0 };
 	char szPath[PATH_MAX] = { 0 };
 	for (uint64_t i = 0; i < gi.number_entry; i++) {
@@ -163,6 +182,9 @@ bool Zip::_EnumZipItems(const char* zip_file, enum_zip_items_callback callback)
 		}
 
 		if (strPath.empty()) {
+			++processed;
+			ZProgress::Update("extract", (size_t)processed, (size_t)gi.number_entry,
+							  "", "Processed archive entry");
 			if (i < gi.number_entry - 1) {
 				if (UNZ_OK != unzGoToNextFile(uf)) {
 					bRet = false;
@@ -179,6 +201,10 @@ bool Zip::_EnumZipItems(const char* zip_file, enum_zip_items_callback callback)
 			}
 		}
 
+		++processed;
+		ZProgress::Update("extract", (size_t)processed, (size_t)gi.number_entry,
+						  strPath, "Extracted archive entry");
+
 		if (i < gi.number_entry - 1) {
 			if (UNZ_OK != unzGoToNextFile(uf)) {
 				bRet = false;
@@ -188,6 +214,8 @@ bool Zip::_EnumZipItems(const char* zip_file, enum_zip_items_callback callback)
 	}
 
 	unzClose(uf);
+	ZProgress::StageComplete("extract", (size_t)processed, (size_t)gi.number_entry,
+							 bRet, zip_file);
 	return bRet;
 }
 

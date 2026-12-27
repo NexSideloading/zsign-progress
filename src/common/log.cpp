@@ -2,6 +2,7 @@
 
 
 int ZLog::g_nLogLevel = ZLog::E_INFO;
+bool ZLog::g_bProgressMode = false;
 
 void ZLog::_Print(const char* szLog, int nColor)
 {
@@ -12,7 +13,7 @@ void ZLog::_Print(const char* szLog, int nColor)
 #ifdef _WIN32
 
 	string strLog = szLog;
-	HANDLE hConsole = ::GetStdHandle(STD_OUTPUT_HANDLE);
+	HANDLE hConsole = ::GetStdHandle(g_bProgressMode ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
 	if (nColor > 0) {
 		::SetConsoleTextAttribute(hConsole, nColor);
 	}
@@ -39,11 +40,11 @@ void ZLog::_Print(const char* szLog, int nColor)
 	}
 
 	if (NULL != szColor) {
-		write(STDOUT_FILENO, szColor, strlen(szColor));
+		write(g_bProgressMode ? STDERR_FILENO : STDOUT_FILENO, szColor, strlen(szColor));
 	}
-	write(STDOUT_FILENO, szLog, strlen(szLog));
+	write(g_bProgressMode ? STDERR_FILENO : STDOUT_FILENO, szLog, strlen(szLog));
 	if (NULL != szColor) {
-		write(STDOUT_FILENO, "\033[0m", 4);
+		write(g_bProgressMode ? STDERR_FILENO : STDOUT_FILENO, "\033[0m", 4);
 	}
 	
 #endif

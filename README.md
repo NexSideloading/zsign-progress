@@ -132,7 +132,35 @@ Options:
   -q, --quiet             Quiet operation
   -v, --version           Show version
   -h, --help              Show help
+      --progress-json     Emit newline-delimited JSON progress events to stdout
 ```
+
+## Live Progress from Python
+
+Build the Linux binary as usual, then use the included Python helper to receive live signing progress as callback events. Progress is emitted by zsign itself, not estimated from elapsed time.
+
+~~~python
+from zsign_progress import run_zsign
+
+def on_progress(event):
+    if event["type"] == "progress":
+        print(
+            f'{event["stage"]}: {event["percent"]}% '
+            f'({event["current"]}/{event["total"]}) {event["path"]}'
+        )
+
+run_zsign(
+    "./bin/zsign",
+    "input.ipa",
+    args=["-k", "certificate.p12", "-p", "password", "-m", "profile.mobileprovision",
+          "-o", "signed.ipa"],
+    on_progress=on_progress,
+)
+~~~
+
+The helper is in python/zsign_progress.py. The callback receives dictionaries with type, stage, status, current, total, percent, path, and message. Stages include extract, resources, sign, and archive. Non-progress zsign output is captured by the helper and can be handled with its optional on_output callback.
+
+For direct subprocess integration, pass --progress-json to zsign and read its newline-delimited JSON events from stdout. Normal diagnostic output is sent to stderr in this mode.
 
 ## Examples
 

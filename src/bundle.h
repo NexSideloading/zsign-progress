@@ -73,5 +73,7 @@ public:
 	bool		m_bRemoveWatchApp;
 	bool		m_bRemoveUISupportedDevices;
 	bool		m_bInjectExtensions;
+	size_t		m_uSignProgressCurrent;
+	size_t		m_uSignProgressTotal;
 	string			m_strAppFolder;
 };

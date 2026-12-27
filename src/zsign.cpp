@@ -8,6 +8,7 @@
 #include "archive.h"
 #include "metadata.h"
 #include "certcheck.h"
+#include "progress.h"
 
 #ifdef _WIN32
 #include "common_win32.h"
@@ -21,6 +22,8 @@
 #define ZSIGN_STR_(x) #x
 #define ZSIGN_STR(x) ZSIGN_STR_(x)
 #define ZSIGN_VERSION_STR ZSIGN_STR(ZSIGN_VERSION)
+
+bool g_bZSignProgressEnabled = false;
 
 const struct option options[] = {
 	{"debug", no_argument, NULL, 'd'},
@@ -55,6 +58,7 @@ const struct option options[] = {
 	{"rm_watch", no_argument, NULL, 'W'},
 	{"rm_uisd", no_argument, NULL, 'U'},
 	{"inject_extensions", no_argument, NULL, 'P'},
+	{"progress-json", no_argument, NULL, 1000},
 	{"help", no_argument, NULL, 'h'},
 	{}
 };
@@ -145,6 +149,7 @@ int usage()
 	ZLog::Print("-L, --legacy_sha1\tEmit a dual SHA1+SHA256 CodeDirectory for iOS <= 10 compatibility.\n");
 	ZLog::Print("-C, --check\t\tCheck certificate validity and OCSP revocation status.\n");
 	ZLog::Print("-q, --quiet\t\tQuiet operation.\n");
+	ZLog::Print("    --progress-json\tEmit newline-delimited JSON progress events to stdout.\n");
 	ZLog::Print("-x, --metadata\t\tExtract metadata and icon to the specified directory.\n");
 	ZLog::Print("-R, --rm_provision\tRemove mobileprovision file after signing.\n");
 	ZLog::Print("-S, --enable_docs\tEnable UISupportsDocumentBrowser and UIFileSharingEnabled.\n");
@@ -295,6 +300,10 @@ int main(int argc, char* argv[])
 		case 'P':
 			bInjectExtensions = true;
 			break;
+		case 1000:
+			ZProgress::SetEnabled(true);
+			ZLog::SetProgressMode(true);
+			break;
 		case 'v': {
 			printf("version: %s\n", ZSIGN_VERSION_STR);
 			return 0;
@@ -401,10 +410,15 @@ int main(int argc, char* argv[])
 
 		atimer.Reset();
 		ZLog::PrintV(">>> Signing:\t%s %s\n", strPath.c_str(), (bAdhoc ? " (Ad-hoc)" : ""));
+		ZProgress::StageStart("sign", 1, strPath);
 		string strInfoSHA1;
 		string strInfoSHA256;
 		string strCodeResourcesData;
 		bool bRet = macho->Sign(&zsa, bForce, strBundleId, strInfoSHA1, strInfoSHA256, strCodeResourcesData);
+		if (bRet) {
+			ZProgress::Update("sign", 1, 1, strPath, "Signed Mach-O");
+		}
+		ZProgress::StageComplete("sign", bRet ? 1 : 0, 1, bRet, strPath);
 		atimer.PrintResult(bRet, ">>> Signed %s!", bRet ? "OK" : "Failed");
 		return bRet ? 0 : -1;
 	}
