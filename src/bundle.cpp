@@ -467,7 +467,10 @@ bool ZBundle::SignNode(jvalue& jvNode)
 			return false;
 		}
 	} else if (jvNode.has("changed")) { // use existsed
-		for (size_t i = 0; i < jvNode["changed"].size(); i++) {
+		size_t changedCount = jvNode["changed"].size();
+		size_t changedProcessed = 0;
+		ZProgress::StageStart("resources", changedCount, strFolder);
+		for (size_t i = 0; i < changedCount; i++) {
 			string strFile = jvNode["changed"][i].as_cstr();
 			string strRealFile = m_strAppFolder + "/" + strFile;
 
@@ -475,6 +478,7 @@ bool ZBundle::SignNode(jvalue& jvNode)
 			string strFileSHA256;
 			if (!ZSHA::SHABase64File(strRealFile.c_str(), strFileSHA1, strFileSHA256)) {
 				ZLog::ErrorV(">>> Can't get changed file SHASum! %s", strFile.c_str());
+				ZProgress::StageComplete("resources", changedProcessed, changedCount, false, strFolder);
 				return false;
 			}
 
@@ -488,7 +492,11 @@ bool ZBundle::SignNode(jvalue& jvNode)
 			jvCodeRes["files2"][strKey]["hash2"] = "data:" + strFileSHA256;
 
 			ZLog::DebugV("\t\tChanged file: %s, %s\n", strFileSHA1.c_str(), strKey.c_str());
+			++changedProcessed;
+			ZProgress::Update("resources", changedProcessed, changedCount,
+							  strKey, "Updated cached resource hash");
 		}
+		ZProgress::StageComplete("resources", changedProcessed, changedCount, true, strFolder);
 	}
 
 	string strCodeResData;
